@@ -1,4 +1,5 @@
 import 'dart:async' show Timer, StreamSubscription;
+import 'dart:io' show Platform;
 
 import 'package:PiliPlus/pages/sponsor_block/block_mixin.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
@@ -201,6 +202,8 @@ mixin BaseAudioController<T>
     player = await Player.create(
       configuration: PlayerConfiguration(
         options: {
+          if (Platform.isWindows)
+            'volume-max': '${Pref.desktopVolumeLimitPercent}',
           'volume': PlatformUtils.isDesktop
               ? (desktopVolume.value * 100).toString()
               : Pref.playerVolume.toString(),
