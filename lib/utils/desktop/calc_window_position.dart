@@ -1,6 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter/rendering.dart' show Offset, Size;
+import 'package:flutter/rendering.dart' show Offset, Rect, Size;
 import 'package:nativeapi/nativeapi.dart' as nativeapi;
 import 'package:screen_retriever/screen_retriever.dart';
 
@@ -28,32 +30,38 @@ Offset calcWindowPosition(Size windowSize) {
       ) ??
       _displayManager.getPrimary();
 
-  if (currentDisplay == null) return .zero;
+  return resolveWindowPosition(
+    windowSize: windowSize,
+    savedPosition: Pref.windowPosition,
+    workAreas: displays.map((display) => display.workArea.toRect()),
+    fallbackWorkArea: currentDisplay?.workArea.toRect(),
+  );
+}
 
-  final workArea = currentDisplay.workArea.toRect();
-
-  final double visibleWidth = workArea.width;
-  final double visibleHeight = workArea.height;
-
-  final double visibleStartX = workArea.left;
-  final double visibleStartY = workArea.top;
-
-  final windowPosition = Pref.windowPosition;
-  if (windowPosition != null) {
-    try {
-      final dx = windowPosition[0];
-      final dy = windowPosition[1];
-      if (dx >= visibleStartX &&
-          dy >= visibleStartY &&
-          dx < (visibleWidth - 30) &&
-          dy < (visibleHeight - 30)) {
-        return Offset(dx, dy);
-      }
-    } catch (_) {}
+Offset resolveWindowPosition({
+  required Size windowSize,
+  required Offset? savedPosition,
+  required Iterable<Rect> workAreas,
+  required Rect? fallbackWorkArea,
+}) {
+  if (savedPosition != null) {
+    // Keep at least the top-left 30 logical pixels accessible on one display.
+    const margin = 30.0;
+    bool fits(Rect area) =>
+        savedPosition.dx >= area.left &&
+        savedPosition.dx <= area.right - margin &&
+        savedPosition.dy >= area.top &&
+        savedPosition.dy <= area.bottom - margin;
+    if (workAreas.any(fits) ||
+        (fallbackWorkArea != null && fits(fallbackWorkArea))) {
+      return savedPosition;
+    }
   }
-
+  if (fallbackWorkArea == null) return Offset.zero;
   return Offset(
-    visibleStartX + (visibleWidth / 2) - (windowSize.width / 2),
-    visibleStartY + ((visibleHeight / 2) - (windowSize.height / 2)),
+    fallbackWorkArea.left +
+        math.max(0.0, (fallbackWorkArea.width - windowSize.width) / 2),
+    fallbackWorkArea.top +
+        math.max(0.0, (fallbackWorkArea.height - windowSize.height) / 2),
   );
 }

@@ -34,7 +34,6 @@ import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/plugin/pl_player/models/hwdec_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
-import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -998,14 +997,19 @@ abstract final class Pref {
   static bool get minimizeOnExit =>
       _setting.get(SettingBoxKey.minimizeOnExit, defaultValue: true);
 
-  static Size get windowSize {
-    final List<double>? size = (_setting.get(SettingBoxKey.windowSize) as List?)
-        ?.fromCast<double>();
-    return size == null ? const Size(1180.0, 720.0) : Size(size[0], size[1]);
-  }
+  static Size get windowSize => switch (_setting.get(SettingBoxKey.windowSize)) {
+    [final num width, final num height]
+        when width.isFinite && height.isFinite && width > 0 && height > 0 =>
+      Size(width.toDouble(), height.toDouble()),
+    _ => const Size(1180.0, 720.0),
+  };
 
-  static List<double>? get windowPosition =>
-      (_setting.get(SettingBoxKey.windowPosition) as List?)?.fromCast<double>();
+  static Offset? get windowPosition =>
+      switch (_setting.get(SettingBoxKey.windowPosition)) {
+        [final num x, final num y] when x.isFinite && y.isFinite =>
+          Offset(x.toDouble(), y.toDouble()),
+        _ => null,
+      };
 
   static bool get isWindowMaximized =>
       _setting.get(SettingBoxKey.isWindowMaximized, defaultValue: false);
