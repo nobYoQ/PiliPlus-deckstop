@@ -1352,7 +1352,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (isLive) {
       return;
     }
-    if (controlsLock.value) {
+    if (val && controlsLock.value) {
       return;
     }
     if (longPressStatus.value == val) {
