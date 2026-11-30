@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
+import 'package:PiliPlus/utils/desktop/window_playback.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -32,7 +33,7 @@ class WindowController {
 
   late bool minimizeOnExit = Pref.minimizeOnExit;
   late bool pauseOnMinimize = Pref.pauseOnMinimize;
-  late bool isPlaying = false;
+  WindowPlayback? _playback;
 
   void init() {
     assert(_window == null);
@@ -40,6 +41,10 @@ class WindowController {
     final window = WindowManager.instance.getCurrent();
     if (window == null) return;
     _window = window;
+    _playback = WindowPlayback(
+      currentPlayer: () => PlPlayerController.instance,
+      pauseOnMinimize: () => pauseOnMinimize,
+    );
     _windowId = window.addListener(_windowListener);
     _isMaximized = window.isMaximized;
   }
@@ -53,13 +58,17 @@ class WindowController {
       case WindowBlurredEvent():
         break;
       case WindowMinimizedEvent():
+        _playback?.update(minimized: true);
         break;
       case WindowMaximizedEvent():
+        _playback?.update(minimized: false);
         windowMaximizedPref = _isMaximized = true;
         break;
       case WindowRestoredEvent():
-        if (_isMaximized) {
-          windowMaximizedPref = _isMaximized = false;
+        _playback?.update(minimized: false);
+        final maximized = _window!.isMaximized;
+        if (_isMaximized != maximized) {
+          windowMaximizedPref = _isMaximized = maximized;
         }
         break;
       case WindowMovedEvent():
@@ -121,24 +130,6 @@ class WindowController {
     });
   }
 
-  void _playIfNeeded() {
-    if (pauseOnMinimize && isPlaying) {
-      PlPlayerController.instance?.play();
-    }
-  }
-
-  void _pauseIfNeeded() {
-    if (pauseOnMinimize) {
-      if (PlPlayerController.instance case final player?) {
-        if (isPlaying = player.playerStatus.isPlaying) {
-          player.pause();
-        }
-      } else {
-        isPlaying = false;
-      }
-    }
-  }
-
   Future<void> onClose() async {
     await GStorage.compact();
     await GStorage.close();
@@ -154,7 +145,7 @@ class WindowController {
   }
 
   void _hide() {
-    _pauseIfNeeded();
+    _playback?.update(inTray: true);
     // https://github.com/leanflutter/window_manager/issues/571
     _setOpacityOnWindows(0.0);
     _window?.hide();
@@ -164,7 +155,7 @@ class WindowController {
     _window
       ?..show()
       ..focus();
-    _playIfNeeded();
+    _playback?.update(inTray: false);
   }
 
   void toggleVisibility() {
@@ -174,6 +165,8 @@ class WindowController {
   }
 
   void dispose() {
+    _playback?.dispose();
+    _playback = null;
     _moveTimer?.cancel();
     _resizeTimer?.cancel();
     _window?.removeListener(_windowId!);
