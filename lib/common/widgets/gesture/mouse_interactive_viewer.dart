@@ -5,11 +5,11 @@
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:PiliPlus/common/widgets/gesture/player_mouse_wheel.dart';
 import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Quad, Vector3;
 
@@ -23,7 +23,6 @@ class MouseInteractiveViewer extends StatefulWidget {
     this.maxScale = 2.5,
     this.minScale = 0.8,
     this.interactionEndFrictionCoefficient = _kDrag,
-    this.pointerSignalFallback,
     this.onPointerPanZoomUpdate,
     this.onPointerPanZoomEnd,
     this.onPointerUp,
@@ -60,7 +59,6 @@ class MouseInteractiveViewer extends StatefulWidget {
   final double maxScale;
   final double minScale;
   final double interactionEndFrictionCoefficient;
-  final PointerSignalEventListener? pointerSignalFallback;
   final PointerPanZoomUpdateEventListener? onPointerPanZoomUpdate;
   final PointerPanZoomEndEventListener? onPointerPanZoomEnd;
   final PointerUpEventListener? onPointerUp;
@@ -494,6 +492,23 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
   }
 
   void _receivedPointerSignal(PointerSignalEvent event) {
+    if (event is PointerScrollEvent &&
+        event.kind != PointerDeviceKind.trackpad) {
+      if (!widget.scaleEnabled) return;
+      final modifier = MouseWheelModifier.current;
+      if (modifier == MouseWheelModifier.none) return;
+      GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+        if (modifier == MouseWheelModifier.control) {
+          _handleMouseWheelScale(event);
+        } else {
+          _handleMouseWheelPanAsScale(
+            event,
+            modifier == MouseWheelModifier.shift,
+          );
+        }
+      });
+      return;
+    }
     GestureBinding.instance.pointerSignalResolver.register(
       event,
       _handlePointerScroll,
@@ -505,26 +520,19 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
     final Offset global = event.position;
     final double scaleChange;
     if (event is PointerScrollEvent) {
-      if (event.kind == PointerDeviceKind.trackpad) {
-        final Offset localDelta = PointerEvent.transformDeltaViaPositions(
-          untransformedEndPosition: global + event.scrollDelta,
-          untransformedDelta: event.scrollDelta,
-          transform: event.transform,
-        );
-
-        final Offset focalPointScene = _transformer.toScene(local);
-        final Offset newFocalPointScene = _transformer.toScene(
-          local - localDelta,
-        );
-
-        _transformer.value = _matrixTranslate(
-          _transformer.value,
-          newFocalPointScene - focalPointScene,
-        );
-
-        return;
-      }
-      _handlePointerScrollEvent(event);
+      final Offset localDelta = PointerEvent.transformDeltaViaPositions(
+        untransformedEndPosition: global + event.scrollDelta,
+        untransformedDelta: event.scrollDelta,
+        transform: event.transform,
+      );
+      final Offset focalPointScene = _transformer.toScene(local);
+      final Offset newFocalPointScene = _transformer.toScene(
+        local - localDelta,
+      );
+      _transformer.value = _matrixTranslate(
+        _transformer.value,
+        newFocalPointScene - focalPointScene,
+      );
       return;
     } else if (event is PointerScaleEvent) {
       scaleChange = event.scale;
@@ -548,28 +556,8 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
     );
   }
 
-  void _handlePointerScrollEvent(PointerScrollEvent event) {
-    if (_gestureIsSupported(_GestureType.scale)) {
-      final Offset local = event.localPosition;
-      final Offset global = event.position;
-      if (HardwareKeyboard.instance.isControlPressed) {
-        _handleMouseWheelScale(event, local, global);
-        return;
-      }
-      final shift = HardwareKeyboard.instance.isShiftPressed;
-      if (shift || HardwareKeyboard.instance.isAltPressed) {
-        _handleMouseWheelPanAsScale(event, local, global, shift);
-        return;
-      }
-      widget.pointerSignalFallback?.call(event);
-    }
-  }
-
-  void _handleMouseWheelScale(
-    PointerScrollEvent event,
-    Offset local,
-    Offset global,
-  ) {
+  void _handleMouseWheelScale(PointerScrollEvent event) {
+    final local = event.localPosition;
     final double scaleChange = math.exp(
       -event.scrollDelta.dy / widget.scaleFactor,
     );
@@ -583,13 +571,9 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
     );
   }
 
-  void _handleMouseWheelPanAsScale(
-    PointerScrollEvent event,
-    Offset local,
-    Offset global,
-    bool flip,
-  ) {
+  void _handleMouseWheelPanAsScale(PointerScrollEvent event, bool flip) {
     if (_transformer.value[0] == 1.0) return;
+    final local = event.localPosition;
     final Offset translation = flip
         ? event.scrollDelta.flip
         : event.scrollDelta;

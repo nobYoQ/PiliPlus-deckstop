@@ -11,6 +11,7 @@ import 'package:PiliPlus/common/widgets/disabled_icon.dart';
 import 'package:PiliPlus/common/widgets/gesture/immediate_tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/gesture/mouse_interactive_viewer.dart';
 import 'package:PiliPlus/common/widgets/gesture/player_gesture_recognizer.dart';
+import 'package:PiliPlus/common/widgets/gesture/player_mouse_wheel.dart';
 import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/common/widgets/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
@@ -1285,16 +1286,13 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     _gestureType = null;
   }
 
-  void _onPointerSignal(PointerSignalEvent event) {
-    if (event is PointerScrollEvent) {
-      final offset = -event.scrollDelta.dy / 4000;
-      final volume = clampDouble(
-        plPlayerController.volume.value + offset,
-        0.0,
-        plPlayerController.maxVolume,
-      );
-      plPlayerController.setVolume(volume);
-    }
+  void _onVolumeScroll(double delta) {
+    final volume = clampDouble(
+      plPlayerController.volume.value - delta / 4000,
+      0.0,
+      plPlayerController.maxVolume,
+    );
+    plPlayerController.setVolume(volume);
   }
 
   @override
@@ -1942,6 +1940,13 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           }),
       ],
     );
+    final player = PlayerScrollVolume(
+      isEnabled: () =>
+          plPlayerController.enableScrollVolume &&
+          !plPlayerController.controlsLock.value,
+      onScroll: _onVolumeScroll,
+      child: child,
+    );
     if (PlatformUtils.isDesktop) {
       return Obx(
         () => MouseRegion(
@@ -1952,20 +1957,17 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           onHover: (_) => plPlayerController.controls = true,
           onExit: (_) => plPlayerController.controls =
               widget.videoDetailController?.showSteinEdgeInfo.value ?? false,
-          child: child,
+          child: player,
         ),
       );
     }
-    return child;
+    return player;
   }
 
   Widget get _videoWidget {
     return Obx(
       () => MouseInteractiveViewer(
         scaleEnabled: !plPlayerController.controlsLock.value,
-        pointerSignalFallback: plPlayerController.enableScrollVolume
-            ? _onPointerSignal
-            : null,
         onPointerPanZoomUpdate: _onPointerPanZoomUpdate,
         onPointerPanZoomEnd: _onPointerPanZoomEnd,
         onPointerDown: _onPointerDown,
