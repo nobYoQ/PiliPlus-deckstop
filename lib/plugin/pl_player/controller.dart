@@ -928,8 +928,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         'cache': 'no'
       else if (isLive)
         ...liveBuffer
-      else
+      else ...{
         ...buffer,
+        // DASH 音轨可能在画面继续播放时断流。让 FFmpeg 从中断处续传。
+        // media_kit 用逗号拼接 loadfile 参数，内层选项列表需要加引号。
+        if (Platform.isWindows)
+          'stream-lavf-o':
+              '"reconnect_on_network_error=1,reconnect_on_http_error=5xx,'
+              'reconnect_max_retries=4"',
+      },
       'video-rotate': ?rotate?.toString(),
     };
 
