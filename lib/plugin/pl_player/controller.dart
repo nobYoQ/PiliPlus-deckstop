@@ -28,6 +28,7 @@ import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/dash_stream_recovery.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/screenshot_layout.dart';
 import 'package:PiliPlus/services/service_locator.dart';
@@ -78,6 +79,7 @@ typedef PlayOwner = ({String tag, Type? type});
 class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   Player? _videoPlayerController;
   VideoController? _videoController;
+  DashStreamRecovery? _dashRecovery;
 
   static PlPlayerController? _instance;
 
@@ -731,6 +733,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }) async {
     try {
       _processing = true;
+      _dashRecovery = null;
       this.isLive = isLive;
       _videoType = videoType ?? VideoType.ugc;
       this.width = width;
@@ -773,6 +776,21 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       updateDuration(duration ?? _videoPlayerController!.state.duration);
       position.value = buffered.value = seekTo?.inSeconds ?? 0;
+
+      if (Platform.isWindows &&
+          !isLive &&
+          dataSource is NetworkSource &&
+          dataSource.audioSource?.isNotEmpty == true &&
+          !onlyPlayAudio.value) {
+        _dashRecovery = DashStreamRecovery(
+          onReloaded: () {
+            // 重开媒体后需要重新挂载当前字幕。
+            if (_playerCount > 0 && this.dataSource == dataSource) {
+              onInit?.call();
+            }
+          },
+        );
+      }
 
       dataStatus.value = .loaded;
 
@@ -930,7 +948,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         ...liveBuffer
       else ...{
         ...buffer,
-        // DASH 音轨可能在画面继续播放时断流。让 FFmpeg 从中断处续传。
+        // DASH 音视频连接可能单独断流。让 FFmpeg 从中断处续传。
         // media_kit 用逗号拼接 loadfile 参数，内层选项列表需要加引号。
         if (Platform.isWindows)
           'stream-lavf-o':
@@ -1098,6 +1116,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           this.position.value = posInSeconds;
 
           makeHeartBeat(posInSeconds);
+          if (_dashRecovery case final recovery?
+              when !_processing && !isSeeking.value && !onlyPlayAudio.value) {
+            recovery.check(player).catchError((Object error) {
+              if (_dashRecovery == recovery) {
+                SmartDialog.showToast('音视频重连失败，请刷新重试');
+              }
+            });
+          }
         }
 
         for (final element in _positionListeners) {
@@ -1186,6 +1212,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 移除事件监听
   void _removeListeners() {
+    _dashRecovery = null;
     _subscriptions?.forEach((e) => e.cancel());
     _subscriptions?.clear();
     _subscriptions = null;
